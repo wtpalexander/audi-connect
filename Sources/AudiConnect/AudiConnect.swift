@@ -1,7 +1,7 @@
 
 import Foundation
 
-public final class AudiConnect {
+public final class AudiConnect: @unchecked Sendable {
     
     private let auth: Auth
     private let urlSession: URLSession
