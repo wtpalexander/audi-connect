@@ -18,7 +18,8 @@ struct AudiConnectCLT: AsyncParsableCommand {
         subcommands: [
             ListVehicles.self,
             VehicleInformation.self,
-            VehicleStatus.self
+            VehicleStatus.self,
+            WebLogin.self
         ],
         defaultSubcommand: ListVehicles.self
     )
@@ -131,6 +132,64 @@ extension AudiConnectCLT {
             )
             let vehicleStatus = try await audiConnect.getVehicleStatus(vin: options.vin)
             print("Vehicle Status", vehicleStatus, separator: "\n")
+        }
+    }
+}
+
+extension AudiConnectCLT {
+
+    /// Signs in on Audi's web page (required for European and Canadian accounts),
+    /// then lists vehicles and their mileage.
+    struct WebLogin: AsyncParsableCommand {
+
+        static let configuration = CommandConfiguration(
+            commandName: "web-login",
+            abstract: "Sign in on Audi's web page, then list vehicles and mileage."
+        )
+
+        @Option(help: ArgumentHelp("Your country code"))
+        var country: String = "GB"
+
+        @Flag
+        var verbose: Bool = false
+
+        func run() async throws {
+            let request = try AudiConnectWebLogin.makeRequest(country: country)
+            print("""
+            1. Open this URL in your browser and sign in to myAudi:
+
+            \(request.url.absoluteString)
+
+            2. After signing in, the browser will try to open a localhost page and show a connection error. That's expected.
+            3. Copy the full URL from the address bar (it starts with \(AudiConnectWebLogin.redirectURI.absoluteString)) and paste it here, then press Return:
+            """)
+            guard let line = readLine(), let callbackURL = URL(string: line.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                throw ValidationError("That doesn't look like a URL.")
+            }
+
+            let tokens = try await AudiConnectWebLogin.exchange(callbackURL: callbackURL, for: request)
+            print("✅ Signed in. Access token expires \(tokens.expiresAt).")
+
+            let audiConnect = AudiConnect(tokens: tokens, country: country, isDebugLoggingEnabled: verbose)
+
+            let vehicles = try await audiConnect.getVehicles()
+            print("✅ Found \(vehicles.count) vehicle(s).")
+
+            for vehicle in vehicles {
+                let maskedVIN = "…" + vehicle.vin.suffix(4)
+                do {
+                    let information = try await audiConnect.getVehicleInformation(vin: vehicle.vin)
+                    print("✅ \(maskedVIN): \(information.data.userVehicle.vehicle.modelName ?? "model unavailable")")
+                } catch {
+                    print("❌ \(maskedVIN) information failed:", error)
+                }
+                do {
+                    let status = try await audiConnect.getVehicleStatus(vin: vehicle.vin)
+                    print("✅ \(maskedVIN) odometer: \(status.measurements.odometerStatus.value.odometer) km")
+                } catch {
+                    print("❌ \(maskedVIN) status failed:", error)
+                }
+            }
         }
     }
 }
