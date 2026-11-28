@@ -179,7 +179,7 @@ extension AudiConnectCLT {
                 let maskedVIN = "…" + vehicle.vin.suffix(4)
                 do {
                     let information = try await audiConnect.getVehicleInformation(vin: vehicle.vin)
-                    print("✅ \(maskedVIN): \(information.data.userVehicle.vehicle.media.shortName)")
+                    print("✅ \(maskedVIN): \(information.data.userVehicle.vehicle.modelName ?? "model unavailable")")
                 } catch {
                     print("❌ \(maskedVIN) information failed:", error)
                 }
