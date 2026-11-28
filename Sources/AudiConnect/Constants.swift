@@ -26,4 +26,8 @@ struct Constants {
     // Header values
     static let userAgent = "Android/4.24.2 (Build 800240338.root project 'onetouch-android'.ext.buildTime) Android/11"
     static let appVersion = "4.24.2"
+
+    // Header values for the web sign-in (Auth0) session, matching a current myAudi app.
+    static let webUserAgent = "Android/4.31.0 (Build 800341641.root project 'myaudi_android'.ext.buildTime) Android/13"
+    static let webAppVersion = "4.31.0"
 }
