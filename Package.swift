@@ -21,6 +21,10 @@ let package = Package(
                 .product(name: "SwiftSoup", package: "SwiftSoup"),
             ]
         ),
+        .testTarget(
+            name: "AudiConnectTests",
+            dependencies: ["AudiConnect"]
+        ),
         .executableTarget(
             name: "AudiConnectCLT",
             dependencies: [

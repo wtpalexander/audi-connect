@@ -9,7 +9,20 @@ import Foundation
 
 public struct VehicleInformationResponse: Decodable {
     public let data: Data
+
+    /// Render types to request, best first. `MYAPN1NB` is a 1200×600 side-on
+    /// render; the rest are the ones the myAudi portal asks for, as fallbacks.
+    static let preferredRenderMediaTypes = ["MYAPN1NB", "MYAPN8NB", "MYAPN3NB", "MS_MYP5"]
+
+    /// Whether Audi returned a model name or an image (it sometimes returns neither).
+    var hasVehicleDetails: Bool {
+        let vehicle = data.userVehicle.vehicle
+        return vehicle.modelName != nil || vehicle.imageURL != nil
+    }
 }
+
+/// Audi didn't return any vehicle information after several attempts.
+struct VehicleInformationUnavailableError: Error {}
 
 public extension VehicleInformationResponse {
     struct Data: Decodable {
@@ -41,7 +54,15 @@ public extension VehicleInformationResponse.Data.UserVehicle {
 
         /// A render of the vehicle, if Audi returned one.
         public var imageURL: URL? {
-            renderPictures.lazy.compactMap(\.url).first
+            let preferred = VehicleInformationResponse.preferredRenderMediaTypes
+            return renderPictures
+                .filter { $0.url != nil }
+                .min { rank($0, in: preferred) < rank($1, in: preferred) }?
+                .url
+        }
+
+        private func rank(_ picture: RenderPicture, in preferred: [String]) -> Int {
+            picture.mediaType.flatMap { preferred.firstIndex(of: $0) } ?? preferred.count
         }
 
         enum CodingKeys: String, CodingKey {
