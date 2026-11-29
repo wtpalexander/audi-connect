@@ -81,16 +81,50 @@ public final class AudiConnect: @unchecked Sendable {
             let query: String
             let variables: [String: String]
         }
+        let mediaTypes = VehicleInformationResponse.preferredRenderMediaTypes
+            .map { "\"\($0)\"" }
+            .joined(separator: ", ")
         let data = Body(
-            query: "query ($vin: String!) {userVehicle(vehicleCoreId: $vin) {vehicle {core {modelYear} classification {modelRange} media {shortName longName} renderPictures(mediaTypes: \"MYAPN1NB\") { mediaType url}}}}",
+            query: "query ($vin: String!) {userVehicle(vehicleCoreId: $vin) {vehicle {core {modelYear} classification {modelRange} media {shortName longName} renderPictures(mediaTypes: [\(mediaTypes)]) { mediaType url}}}}",
             variables: ["vin": vin]
         )
-        
+
         var request = URLRequest(url: context.audiAPIURL.appending(path: "vgql/v1/graphql"))
         request.httpMethod = "POST"
         request.httpBody = try JSONEncoder().encode(data)
         request.allHTTPHeaderFields = context.headers
-        return try await urlSession.object(for: request, isDebugLoggingEnabled: isDebugLoggingEnabled)
+
+        // Audi's vehicle data service is unreliable, especially just after sign-in:
+        // it intermittently answers with "Unable to fetch vehicle core data" (every
+        // field null) or a 401 "token exchange" error, then succeeds moments later.
+        // Retry with backoff until the name or image comes back.
+        let retryDelays: [Duration] = [.seconds(1), .seconds(2), .seconds(3), .seconds(5), .seconds(8)]
+        var lastResponse: VehicleInformationResponse?
+        var lastError: Error?
+        for attempt in 0...retryDelays.count {
+            if attempt > 0 {
+                try await Task.sleep(for: retryDelays[attempt - 1])
+            }
+            do {
+                let (responseData, response) = try await urlSession.data(for: request)
+                if isDebugLoggingEnabled {
+                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    let body = String(decoding: responseData, as: UTF8.self)
+                    NetworkingLogger.debug("🌐 Vehicle information attempt \(attempt + 1): HTTP \(status)\n\(body)")
+                }
+                let information = try decoder.decode(VehicleInformationResponse.self, from: responseData)
+                if information.hasVehicleDetails {
+                    return information
+                }
+                lastResponse = information
+            } catch let error as CancellationError {
+                throw error
+            } catch {
+                lastError = error
+            }
+        }
+        if let lastResponse { return lastResponse }
+        throw lastError ?? VehicleInformationUnavailableError()
     }
     
     public func getVehicleStatus(vin: String) async throws -> VehicleStatusResponse {
